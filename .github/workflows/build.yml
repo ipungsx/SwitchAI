@@ -19,14 +19,38 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Build SwitchAI.nro
         run: make -j$(nproc)
+
+      - name: Generate clean changelog
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          PREV_TAG=$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || true)
+          {
+            echo "## SwitchAI ${GITHUB_REF_NAME}"
+            echo ""
+            echo "### Changes"
+            if [ -n "$PREV_TAG" ]; then
+              git log "${PREV_TAG}..${GITHUB_REF_NAME}" --pretty=format:"- %s"
+            else
+              git log -n 10 --pretty=format:"- %s"
+            fi
+            echo ""
+            echo ""
+            echo "### Installation"
+            echo "1. Download SwitchAI.nro from the release assets."
+            echo "2. Copy it to sdmc:/switch/SwitchAI/SwitchAI.nro."
+            echo "3. Launch from the Homebrew Menu (Title Override / Full RAM mode recommended)."
+          } > release_notes.md
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           name: SwitchAI ${{ github.ref_name }}
-          generate_release_notes: true
+          body_path: release_notes.md
+          generate_release_notes: false
           files: SwitchAI.nro
