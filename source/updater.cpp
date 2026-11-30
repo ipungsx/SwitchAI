@@ -2,6 +2,10 @@
 #include "config.hpp"
 #include <curl/curl.h>
 #include <jansson.h>
+#ifdef __SWITCH__
+#include <switch.h>
+#endif
+#include <cerrno>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -276,12 +280,32 @@ void Updater::downloadWorker(std::string url, std::string targetPath) {
         return;
     }
 
+#ifdef __SWITCH__
+    // Ensure RomFS is unmounted so Horizon OS does not hold a read lock on the running .nro
+    romfsExit();
+#endif
+
+    bool replaced = false;
     std::remove(destPath.c_str());
-    if (std::rename(tmpPath.c_str(), destPath.c_str()) != 0) {
+    if (std::rename(tmpPath.c_str(), destPath.c_str()) == 0) {
+        replaced = true;
+    } else {
+        // Fallback: copy binary in-place if rename fails across filesystem boundaries
+        std::ifstream src(tmpPath, std::ios::binary);
+        std::ofstream dst(destPath, std::ios::binary | std::ios::trunc);
+        if (src.is_open() && dst.is_open()) {
+            dst << src.rdbuf();
+            dst.flush();
+            replaced = dst.good();
+        }
+        std::remove(tmpPath.c_str());
+    }
+
+    if (!replaced) {
         std::remove(tmpPath.c_str());
         std::lock_guard<std::mutex> lock(m_mutex);
         m_info.state = UpdateState::Error;
-        m_info.statusMessage = "Failed to replace SwitchAI.nro on SD card.";
+        m_info.statusMessage = std::string("Failed to replace ") + destPath + " (" + std::strerror(errno) + ").";
         m_busy.store(false);
         return;
     }

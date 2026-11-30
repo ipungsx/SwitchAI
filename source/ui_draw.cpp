@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <fstream>
 
 UIDraw::UIDraw() = default;
 
@@ -13,32 +14,54 @@ UIDraw::~UIDraw() {
     shutdown();
 }
 
-static TTF_Font* openFontWithFallback(const char* romfsPath, int ptSize) {
-    TTF_Font* f = TTF_OpenFont(romfsPath, ptSize);
-    if (f) return f;
+static TTF_Font* openFontFromMemory(const char* romfsPath, int ptSize,
+                                    std::vector<std::vector<uint8_t>>& buffers) {
+    std::ifstream file(romfsPath, std::ios::binary | std::ios::ate);
+    if (file.is_open()) {
+        std::streamsize sz = file.tellg();
+        if (sz > 0) {
+            file.seekg(0, std::ios::beg);
+            buffers.emplace_back(static_cast<size_t>(sz));
+            auto& buf = buffers.back();
+            if (file.read(reinterpret_cast<char*>(buf.data()), sz)) {
+                SDL_RWops* rw = SDL_RWFromConstMem(buf.data(), static_cast<int>(buf.size()));
+                if (rw) {
+                    TTF_Font* f = TTF_OpenFontRW(rw, 1, ptSize);
+                    if (f) return f;
+                }
+            }
+        }
+    }
 
     // Fallback to Nintendo Switch built-in shared standard font
     PlFontData fontData;
     if (R_SUCCEEDED(plGetSharedFontByType(&fontData, PlSharedFontType_Standard))) {
         SDL_RWops* rw = SDL_RWFromConstMem(fontData.address, static_cast<int>(fontData.size));
         if (rw) {
-            f = TTF_OpenFontRW(rw, 1, ptSize);
+            return TTF_OpenFontRW(rw, 1, ptSize);
         }
     }
-    return f;
+    return nullptr;
 }
 
 bool UIDraw::init(SDL_Renderer* renderer) {
     m_renderer = renderer;
+    m_fontBuffers.clear();
+    m_fontBuffers.reserve(8);
 
-    m_fonts[static_cast<int>(FontRole::BrandSerif)]   = openFontWithFallback("romfs:/fonts/DejaVuSerif-Bold.ttf", 25);
-    m_fonts[static_cast<int>(FontRole::HeadingSerif)] = openFontWithFallback("romfs:/fonts/DejaVuSerif-Bold.ttf", 19);
-    m_fonts[static_cast<int>(FontRole::BodyBold)]     = openFontWithFallback("romfs:/fonts/DejaVuSans-Bold.ttf", 16);
-    m_fonts[static_cast<int>(FontRole::Body)]         = openFontWithFallback("romfs:/fonts/DejaVuSans.ttf", 15);
-    m_fonts[static_cast<int>(FontRole::SmallBold)]    = openFontWithFallback("romfs:/fonts/DejaVuSans-Bold.ttf", 13);
-    m_fonts[static_cast<int>(FontRole::Small)]        = openFontWithFallback("romfs:/fonts/DejaVuSans.ttf", 13);
-    m_fonts[static_cast<int>(FontRole::Caption)]      = openFontWithFallback("romfs:/fonts/DejaVuSans.ttf", 11);
-    m_fonts[static_cast<int>(FontRole::Mono)]         = openFontWithFallback("romfs:/fonts/DejaVuSansMono.ttf", 13);
+    m_fonts[static_cast<int>(FontRole::BrandSerif)]   = openFontFromMemory("romfs:/fonts/DejaVuSerif-Bold.ttf", 25, m_fontBuffers);
+    m_fonts[static_cast<int>(FontRole::HeadingSerif)] = openFontFromMemory("romfs:/fonts/DejaVuSerif-Bold.ttf", 19, m_fontBuffers);
+    m_fonts[static_cast<int>(FontRole::BodyBold)]     = openFontFromMemory("romfs:/fonts/DejaVuSans-Bold.ttf", 16, m_fontBuffers);
+    m_fonts[static_cast<int>(FontRole::Body)]         = openFontFromMemory("romfs:/fonts/DejaVuSans.ttf", 15, m_fontBuffers);
+    m_fonts[static_cast<int>(FontRole::SmallBold)]    = openFontFromMemory("romfs:/fonts/DejaVuSans-Bold.ttf", 13, m_fontBuffers);
+    m_fonts[static_cast<int>(FontRole::Small)]        = openFontFromMemory("romfs:/fonts/DejaVuSans.ttf", 13, m_fontBuffers);
+    m_fonts[static_cast<int>(FontRole::Caption)]      = openFontFromMemory("romfs:/fonts/DejaVuSans.ttf", 11, m_fontBuffers);
+    m_fonts[static_cast<int>(FontRole::Mono)]         = openFontFromMemory("romfs:/fonts/DejaVuSansMono.ttf", 13, m_fontBuffers);
+
+#ifdef __SWITCH__
+    // Unmount RomFS immediately once fonts are cached in RAM so SwitchAI.nro is not locked on SD card
+    romfsExit();
+#endif
 
     for (auto* f : m_fonts) {
         if (!f) return false;

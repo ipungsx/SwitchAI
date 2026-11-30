@@ -60,6 +60,7 @@ private:
 
     SDL_Renderer* m_renderer = nullptr;
     TTF_Font* m_fonts[8] = {nullptr};
+    std::vector<std::vector<uint8_t>> m_fontBuffers;
 
     std::unordered_map<std::string, CachedText> m_textCache;
     std::unordered_map<std::string, CachedText> m_imageCache;
