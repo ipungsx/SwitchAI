@@ -4,7 +4,7 @@
 #include <string>
 #include <thread>
 
-constexpr const char* SWITCHAI_VERSION = "1.0.2";
+constexpr const char* SWITCHAI_VERSION = "1.0.3";
 constexpr const char* SWITCHAI_REPO    = "ipungsx/SwitchAI";
 
 enum class UpdateState {

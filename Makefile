@@ -26,7 +26,7 @@ ROMFS		:=	romfs
 
 APP_TITLE	:=	SwitchAI
 APP_AUTHOR	:=	Ipungsx
-APP_VERSION	:=	1.0.2
+APP_VERSION	:=	1.0.3
 ICON		:=	icon.jpg
 
 #---------------------------------------------------------------------------------

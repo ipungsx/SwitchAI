@@ -122,17 +122,24 @@ void App::selectConversation(int index) {
     m_autoScrollBottom = true;
 }
 
-void App::deleteActiveConversation() {
-    if (m_conversations.empty()) return;
-    std::string id = m_conversations[m_activeConvIdx].id;
+void App::deleteConversation(int index) {
+    if (m_conversations.empty() || index < 0 || index >= static_cast<int>(m_conversations.size())) return;
+    std::string id = m_conversations[index].id;
     SessionStore::remove(id);
-    m_conversations.erase(m_conversations.begin() + m_activeConvIdx);
+    m_conversations.erase(m_conversations.begin() + index);
     if (m_conversations.empty()) {
         createNewConversation();
     } else if (m_activeConvIdx >= static_cast<int>(m_conversations.size())) {
         m_activeConvIdx = static_cast<int>(m_conversations.size()) - 1;
+    } else if (index < m_activeConvIdx) {
+        m_activeConvIdx--;
     }
+    m_autoScrollBottom = true;
     showToast("Conversation deleted.");
+}
+
+void App::deleteActiveConversation() {
+    deleteConversation(m_activeConvIdx);
 }
 
 void App::openPromptKeyboard() {
@@ -292,6 +299,8 @@ void App::handleInput() {
             m_touchStartY = ty;
             m_touchLastY  = ty;
             m_touchDragged = false;
+            m_cursorVisible = false;
+            m_dpadNavActive = false;
         } else {
             int dy = ty - m_touchLastY;
             if (std::abs(ty - m_touchStartY) > 12 || std::abs(tx - m_touchStartX) > 12) {
@@ -317,7 +326,68 @@ void App::handleInput() {
         if (ev.type == SDL_QUIT) m_running = false;
     }
 
-    // Modal-specific controller controls
+    // Reset focus index whenever modal changes
+    if (m_modal != m_lastModal) {
+        m_lastModal = m_modal;
+        m_focusedZoneIdx = -1;
+    }
+
+    // Left Analog Stick: Smooth Virtual Cursor / Pointer
+    HidAnalogStickState lStick = padGetStickPos(&m_pad, 0);
+    constexpr int STICK_DEADZONE = 4200;
+    if (std::abs(lStick.x) > STICK_DEADZONE || std::abs(lStick.y) > STICK_DEADZONE) {
+        float nx = (std::abs(lStick.x) > STICK_DEADZONE) ? (static_cast<float>(lStick.x) / 32767.0f) : 0.0f;
+        float ny = (std::abs(lStick.y) > STICK_DEADZONE) ? (static_cast<float>(lStick.y) / 32767.0f) : 0.0f;
+        m_cursorX = std::clamp(m_cursorX + nx * 12.0f, 0.0f, static_cast<float>(Theme::SCREEN_W - 1));
+        m_cursorY = std::clamp(m_cursorY - ny * 12.0f, 0.0f, static_cast<float>(Theme::SCREEN_H - 1));
+        m_cursorVisible = true;
+        m_dpadNavActive = false;
+    }
+
+    // D-Pad: 2D Spatial Focus Navigation across all interactive UI elements
+    if (kDown & HidNpadButton_Up)    moveFocusSpatial(0, -1);
+    if (kDown & HidNpadButton_Down)  moveFocusSpatial(0,  1);
+    if (kDown & HidNpadButton_Left)  moveFocusSpatial(-1, 0);
+    if (kDown & HidNpadButton_Right) moveFocusSpatial( 1, 0);
+
+    // Right Analog Stick: Smooth Scrolling (Chat Timeline or File Browser)
+    HidAnalogStickState rStick = padGetStickPos(&m_pad, 1);
+    if (std::abs(rStick.y) > 4500) {
+        if (m_modal == ModalMode::None) {
+            int scrollDelta = -static_cast<int>(rStick.y / 1400);
+            m_chatScrollY = std::clamp(m_chatScrollY + scrollDelta, 0, m_chatMaxScroll);
+            m_autoScrollBottom = (m_chatScrollY >= m_chatMaxScroll - 8);
+        } else if (m_modal == ModalMode::FileBrowser && !m_browserEntries.empty()) {
+            static Uint32 lastFileScroll = 0;
+            Uint32 now = SDL_GetTicks();
+            if (now - lastFileScroll > 95) {
+                lastFileScroll = now;
+                if (rStick.y < -4500) {
+                    m_browserSelected = std::min(static_cast<int>(m_browserEntries.size()) - 1, m_browserSelected + 1);
+                    if (m_browserSelected - m_browserScroll >= 11) m_browserScroll = m_browserSelected - 10;
+                } else if (rStick.y > 4500) {
+                    m_browserSelected = std::max(0, m_browserSelected - 1);
+                    if (m_browserSelected < m_browserScroll) m_browserScroll = m_browserSelected;
+                }
+            }
+        }
+    }
+
+    // Button A: Click under Cursor or activate D-Pad Focused Element first
+    if (kDown & HidNpadButton_A) {
+        if (m_cursorVisible) {
+            handleTouchTap(static_cast<int>(m_cursorX), static_cast<int>(m_cursorY));
+            return;
+        }
+        if (m_dpadNavActive && m_focusedZoneIdx >= 0 &&
+            m_focusedZoneIdx < static_cast<int>(m_hitZones.size())) {
+            const auto zone = m_hitZones[m_focusedZoneIdx];
+            handleAction(zone.action, zone.param);
+            return;
+        }
+    }
+
+    // Modal-specific controller shortcuts
     if (m_modal == ModalMode::FileBrowser) {
         if (kDown & HidNpadButton_B) {
             if (m_browserTab != BrowserTab::Album && m_browserPath != "sdmc:/") {
@@ -336,14 +406,6 @@ void App::handleInput() {
             int t = (static_cast<int>(m_browserTab) + 1) % 4;
             openFileBrowser(static_cast<BrowserTab>(t));
             return;
-        }
-        if ((kDown & HidNpadButton_AnyDown) && !m_browserEntries.empty()) {
-            m_browserSelected = std::min(static_cast<int>(m_browserEntries.size()) - 1, m_browserSelected + 1);
-            if (m_browserSelected - m_browserScroll >= 11) m_browserScroll = m_browserSelected - 10;
-        }
-        if ((kDown & HidNpadButton_AnyUp) && !m_browserEntries.empty()) {
-            m_browserSelected = std::max(0, m_browserSelected - 1);
-            if (m_browserSelected < m_browserScroll) m_browserScroll = m_browserSelected;
         }
         if ((kDown & HidNpadButton_A) && !m_browserEntries.empty()) {
             const auto& ent = m_browserEntries[m_browserSelected];
@@ -371,8 +433,6 @@ void App::handleInput() {
             int p = (static_cast<int>(m_config.activeProvider) + 1) % 4;
             m_config.activeProvider = static_cast<ProviderType>(p);
         }
-        if (kDown & HidNpadButton_AnyDown) m_settingsFocusRow = std::min(5, m_settingsFocusRow + 1);
-        if (kDown & HidNpadButton_AnyUp)   m_settingsFocusRow = std::max(0, m_settingsFocusRow - 1);
         if (kDown & HidNpadButton_A) {
             handleAction("settings_row", m_settingsFocusRow);
         }
@@ -446,20 +506,58 @@ void App::handleInput() {
         if (m_activeConvIdx + 1 < static_cast<int>(m_conversations.size()))
             selectConversation(m_activeConvIdx + 1);
     }
+}
 
-    // Smooth chat scrolling with Right Stick or D-Pad
-    HidAnalogStickState rStick = padGetStickPos(&m_pad, 1);
-    int scrollDelta = 0;
-    if (std::abs(rStick.y) > 4500) {
-        scrollDelta = -static_cast<int>(rStick.y / 1400);
-    } else if (kHeld & HidNpadButton_Down) {
-        scrollDelta = 14;
-    } else if (kHeld & HidNpadButton_Up) {
-        scrollDelta = -14;
+void App::moveFocusSpatial(int dirX, int dirY) {
+    if (m_hitZones.empty()) {
+        m_focusedZoneIdx = -1;
+        return;
     }
-    if (scrollDelta != 0) {
-        m_chatScrollY = std::clamp(m_chatScrollY + scrollDelta, 0, m_chatMaxScroll);
-        m_autoScrollBottom = (m_chatScrollY >= m_chatMaxScroll - 8);
+    m_dpadNavActive = true;
+    m_cursorVisible = false;
+
+    if (m_focusedZoneIdx < 0 || m_focusedZoneIdx >= static_cast<int>(m_hitZones.size())) {
+        m_focusedZoneIdx = 0;
+    } else {
+        const auto& cur = m_hitZones[m_focusedZoneIdx].rect;
+        float cx = cur.x + cur.w * 0.5f;
+        float cy = cur.y + cur.h * 0.5f;
+
+        int bestIdx = -1;
+        float bestScore = 1e9f;
+
+        for (int i = 0; i < static_cast<int>(m_hitZones.size()); ++i) {
+            if (i == m_focusedZoneIdx) continue;
+            const auto& cand = m_hitZones[i].rect;
+            float nx = cand.x + cand.w * 0.5f;
+            float ny = cand.y + cand.h * 0.5f;
+            float dx = nx - cx;
+            float dy = ny - cy;
+
+            float primary = dx * dirX + dy * dirY;
+            if (primary <= 4.0f) continue;
+
+            float perp = std::abs(dx * dirY - dy * dirX);
+            float score = primary + perp * 2.4f;
+            if (score < bestScore) {
+                bestScore = score;
+                bestIdx = i;
+            }
+        }
+
+        if (bestIdx >= 0) {
+            m_focusedZoneIdx = bestIdx;
+        }
+    }
+
+    // Keep list selection synced when navigating modals with D-Pad
+    if (m_focusedZoneIdx >= 0 && m_focusedZoneIdx < static_cast<int>(m_hitZones.size())) {
+        const auto& z = m_hitZones[m_focusedZoneIdx];
+        if (z.action == "browser_select") {
+            m_browserSelected = z.param;
+        } else if (z.action == "settings_row") {
+            m_settingsFocusRow = z.param;
+        }
     }
 }
 
@@ -479,6 +577,13 @@ void App::handleAction(const std::string& action, int param) {
         showToast("Started new conversation.");
     } else if (action == "select_conv") {
         selectConversation(param);
+    } else if (action == "delete_conv") {
+        deleteConversation(param);
+    } else if (action == "delete_active_conv") {
+        deleteActiveConversation();
+    } else if (action == "exit_app") {
+        ConfigStore::save(m_config);
+        m_running = false;
     } else if (action == "open_files") {
         openFileBrowser(BrowserTab::SDRoot);
     } else if (action == "open_album") {
@@ -619,6 +724,7 @@ void App::render() {
     }
 
     renderFooterHints();
+    renderFocusAndCursor();
     renderToast();
 
     SDL_RenderPresent(m_renderer);
@@ -667,12 +773,20 @@ void App::renderSidebar() {
         }
         m_ui.drawTextEllipsis(active ? FontRole::SmallBold : FontRole::Small,
                               m_conversations[i].title,
-                              itemR.x + 14, itemR.y + 7, itemR.w - 26,
+                              itemR.x + 14, itemR.y + 7, itemR.w - 50,
                               active ? Theme::TEXT_CREAM : Theme::TEXT_CREAM_DIM);
         std::string sub = std::to_string(m_conversations[i].messages.size()) + " msgs  •  " + m_conversations[i].updatedAt;
         m_ui.drawText(FontRole::Caption, sub, itemR.x + 14, itemR.y + 27, Theme::TEXT_MUTED);
 
-        if (m_modal == ModalMode::None) m_hitZones.push_back({itemR, "select_conv", i});
+        // Per-session delete button [x]
+        SDL_Rect delBtn = {itemR.x + itemR.w - 30, itemR.y + 11, 22, 24};
+        m_ui.drawRoundedBox(delBtn.x, delBtn.y, delBtn.w, delBtn.h, 6, Theme::SIDEBAR_BOT);
+        m_ui.drawTextCentered(FontRole::Caption, "x", delBtn, Theme::TEXT_CREAM_DIM);
+
+        if (m_modal == ModalMode::None) {
+            m_hitZones.push_back({itemR, "select_conv", i});
+            m_hitZones.push_back({delBtn, "delete_conv", i});
+        }
         listY += 52;
     }
 
@@ -751,10 +865,10 @@ void App::renderHeader() {
     m_ui.drawDivider(hx, Theme::HEADER_H - 1, hw, Theme::BORDER_WARM);
 
     // Conversation Title
-    m_ui.drawTextEllipsis(FontRole::HeadingSerif, activeConv().title, hx + 28, 19, 410, Theme::TEXT_DARK);
+    m_ui.drawTextEllipsis(FontRole::HeadingSerif, activeConv().title, hx + 28, 19, 360, Theme::TEXT_DARK);
 
     // Agent Tools Badge
-    SDL_Rect badgeR = {hx + hw - 360, 17, 134, 30};
+    SDL_Rect badgeR = {hx + hw - 476, 17, 128, 30};
     m_ui.drawPill(badgeR.x, badgeR.y, badgeR.w, badgeR.h,
                   m_config.enableAgentTools ? Theme::SURFACE_LATTE : Theme::SURFACE_SAND,
                   m_config.enableAgentTools ? Theme::ACCENT_GOLD : Theme::BORDER_WARM);
@@ -765,16 +879,28 @@ void App::renderHeader() {
     if (m_modal == ModalMode::None) m_hitZones.push_back({badgeR, "open_settings", 0});
 
     // Attach Photo/File Pill
-    SDL_Rect attBtn = {hx + hw - 214, 15, 102, 34};
+    SDL_Rect attBtn = {hx + hw - 338, 15, 92, 34};
     m_ui.drawPill(attBtn.x, attBtn.y, attBtn.w, attBtn.h, Theme::SURFACE_LATTE, Theme::BORDER_WARM);
     m_ui.drawTextCentered(FontRole::SmallBold, "+ Photo", attBtn, Theme::TEXT_DARK);
     if (m_modal == ModalMode::None) m_hitZones.push_back({attBtn, "open_album", 0});
 
-    // Settings Pill
-    SDL_Rect cfgBtn = {hx + hw - 102, 15, 82, 34};
+    // Settings / API Pill
+    SDL_Rect cfgBtn = {hx + hw - 236, 15, 64, 34};
     m_ui.drawPill(cfgBtn.x, cfgBtn.y, cfgBtn.w, cfgBtn.h, Theme::ACCENT_CARAMEL, Theme::ACCENT_GOLD);
     m_ui.drawTextCentered(FontRole::SmallBold, "API", cfgBtn, Theme::TEXT_CREAM);
     if (m_modal == ModalMode::None) m_hitZones.push_back({cfgBtn, "open_settings", 0});
+
+    // Delete Active Conversation Pill
+    SDL_Rect delBtn = {hx + hw - 162, 15, 72, 34};
+    m_ui.drawPill(delBtn.x, delBtn.y, delBtn.w, delBtn.h, Theme::SURFACE_LATTE, Theme::BORDER_WARM);
+    m_ui.drawTextCentered(FontRole::SmallBold, "Delete", delBtn, Theme::STATUS_ERROR);
+    if (m_modal == ModalMode::None) m_hitZones.push_back({delBtn, "delete_active_conv", 0});
+
+    // Exit App Pill
+    SDL_Rect exitBtn = {hx + hw - 80, 15, 62, 34};
+    m_ui.drawPill(exitBtn.x, exitBtn.y, exitBtn.w, exitBtn.h, Theme::STATUS_ERROR, Theme::ACCENT_GOLD);
+    m_ui.drawTextCentered(FontRole::SmallBold, "Exit", exitBtn, Theme::TEXT_CREAM);
+    if (m_modal == ModalMode::None) m_hitZones.push_back({exitBtn, "exit_app", 0});
 }
 
 void App::renderWelcomeState(int areaX, int areaY, int areaW, int areaH) {
@@ -1041,14 +1167,14 @@ void App::renderFooterHints() {
 
     const char* hints =
         (m_modal == ModalMode::FileBrowser)
-            ? "[A] Open / Attach   [B] Up / Close   [L/R] Switch Tab   [D-Pad] Navigate   [Touch] Select"
+            ? "[L-Stick] Cursor   [D-Pad] Select   [A] Open / Attach   [B] Up / Close   [L/R] Tabs   [R-Stick] Scroll"
         : (m_modal == ModalMode::Settings)
-            ? "[A] Edit / Toggle   [L/R] Switch Provider   [B / +] Save & Close   [Touch] Tap any field"
+            ? "[L-Stick] Cursor   [D-Pad] Select   [A] Edit / Toggle   [L/R] Provider   [B / +] Save & Close"
         : (m_modal == ModalMode::About)
-            ? "[A / B] Close About   [Touch] Close"
+            ? "[L-Stick] Cursor   [D-Pad] Select   [A] Click   [B] Close"
         : (m_modal == ModalMode::Update)
-            ? "[A] Check / Install Update   [X] Refresh Releases   [B] Close"
-            : "[X] Type Prompt   [Y] Attach Image/File   [A] Send   [-] New Chat   [ZL] Delete Chat   [+] Settings   [R-Stick] Scroll";
+            ? "[L-Stick] Cursor   [D-Pad] Select   [A] Check / Install   [X] Refresh   [B] Close"
+            : "[L-Stick] Cursor   [D-Pad] Select   [A] Click   [X] Type   [Y] Attach   [-] New   [ZL] Delete   [+] Settings   [R-Stick] Scroll";
 
     m_ui.drawTextCentered(FontRole::Caption, hints, bar, Theme::TEXT_CREAM_DIM);
 }
@@ -1448,6 +1574,76 @@ void App::renderUpdateModal() {
     m_ui.drawTextCentered(FontRole::BodyBold, instLabel, instBtn,
                           canInstall ? Theme::TEXT_CREAM : Theme::TEXT_MUTED);
     if (canInstall) m_hitZones.push_back({instBtn, "update_install", 0});
+}
+
+void App::renderFocusAndCursor() {
+    // 1. D-Pad Focus Highlight Ring
+    if (m_dpadNavActive && m_focusedZoneIdx >= 0 &&
+        m_focusedZoneIdx < static_cast<int>(m_hitZones.size())) {
+        const SDL_Rect& r = m_hitZones[m_focusedZoneIdx].rect;
+        int rad = std::min(14, std::min(r.w, r.h) / 2);
+        m_ui.drawRoundedBorder(r.x - 2, r.y - 2, r.w + 4, r.h + 4, rad + 2, Theme::ACCENT_CHAMPAGNE, 2);
+        m_ui.drawRoundedBorder(r.x - 4, r.y - 4, r.w + 8, r.h + 8, rad + 3, {201, 158, 102, 110}, 1);
+    }
+
+    // 2. Left Analog Stick Virtual Cursor / Pointer
+    if (m_cursorVisible) {
+        int cx = static_cast<int>(m_cursorX);
+        int cy = static_cast<int>(m_cursorY);
+
+        // Subtle gold hover highlight on element beneath cursor
+        for (auto it = m_hitZones.rbegin(); it != m_hitZones.rend(); ++it) {
+            if (pointInRect(cx, cy, it->rect)) {
+                int rad = std::min(14, std::min(it->rect.w, it->rect.h) / 2);
+                m_ui.drawRoundedBorder(it->rect.x - 1, it->rect.y - 1,
+                                       it->rect.w + 2, it->rect.h + 2,
+                                       rad + 1, Theme::ACCENT_CHAMPAGNE, 2);
+                break;
+            }
+        }
+
+        // Luxury Espresso & Champagne Gold Arrow Pointer
+        Sint16 sx[7] = {
+            static_cast<Sint16>(cx + 2),
+            static_cast<Sint16>(cx + 2),
+            static_cast<Sint16>(cx + 7),
+            static_cast<Sint16>(cx + 12),
+            static_cast<Sint16>(cx + 15),
+            static_cast<Sint16>(cx + 10),
+            static_cast<Sint16>(cx + 17)
+        };
+        Sint16 sy[7] = {
+            static_cast<Sint16>(cy + 2),
+            static_cast<Sint16>(cy + 22),
+            static_cast<Sint16>(cy + 17),
+            static_cast<Sint16>(cy + 25),
+            static_cast<Sint16>(cy + 23),
+            static_cast<Sint16>(cy + 15),
+            static_cast<Sint16>(cy + 15)
+        };
+        filledPolygonRGBA(m_renderer, sx, sy, 7, 20, 12, 8, 90);
+
+        Sint16 vx[7] = {
+            static_cast<Sint16>(cx),
+            static_cast<Sint16>(cx),
+            static_cast<Sint16>(cx + 5),
+            static_cast<Sint16>(cx + 10),
+            static_cast<Sint16>(cx + 13),
+            static_cast<Sint16>(cx + 8),
+            static_cast<Sint16>(cx + 15)
+        };
+        Sint16 vy[7] = {
+            static_cast<Sint16>(cy),
+            static_cast<Sint16>(cy + 20),
+            static_cast<Sint16>(cy + 15),
+            static_cast<Sint16>(cy + 23),
+            static_cast<Sint16>(cy + 21),
+            static_cast<Sint16>(cy + 13),
+            static_cast<Sint16>(cy + 13)
+        };
+        filledPolygonRGBA(m_renderer, vx, vy, 7, Theme::SIDEBAR_TOP.r, Theme::SIDEBAR_TOP.g, Theme::SIDEBAR_TOP.b, 255);
+        aapolygonRGBA(m_renderer, vx, vy, 7, Theme::ACCENT_CHAMPAGNE.r, Theme::ACCENT_CHAMPAGNE.g, Theme::ACCENT_CHAMPAGNE.b, 255);
+    }
 }
 
 void App::renderToast() {

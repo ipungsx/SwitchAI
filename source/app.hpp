@@ -50,10 +50,14 @@ private:
     // Core actions
     void createNewConversation();
     void selectConversation(int index);
+    void deleteConversation(int index);
     void deleteActiveConversation();
     void openPromptKeyboard();
     void sendCurrentPrompt(const std::string& overridePrompt = "");
     void attachFilePath(const std::string& path);
+
+    // Controller navigation helpers
+    void moveFocusSpatial(int dirX, int dirY);
 
     // File Browser logic
     void openFileBrowser(BrowserTab tab = BrowserTab::Album);
@@ -72,6 +76,7 @@ private:
     void renderSettingsModal();
     void renderAboutModal();
     void renderUpdateModal();
+    void renderFocusAndCursor();
     void renderToast();
 
     void showToast(const std::string& msg, bool isError = false);
@@ -101,6 +106,7 @@ private:
 
     // Modal state
     ModalMode     m_modal = ModalMode::None;
+    ModalMode     m_lastModal = ModalMode::None;
 
     // File browser state
     BrowserTab    m_browserTab = BrowserTab::Album;
@@ -113,6 +119,13 @@ private:
 
     // Settings modal state
     int           m_settingsFocusRow = 0;
+
+    // Controller navigation: Left Stick Cursor + D-Pad Spatial Focus
+    float         m_cursorX = 640.0f;
+    float         m_cursorY = 360.0f;
+    bool          m_cursorVisible = false;
+    bool          m_dpadNavActive = false;
+    int           m_focusedZoneIdx = -1;
 
     // System info cache
     SwitchSysInfo m_sysInfo;

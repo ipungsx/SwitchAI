@@ -55,15 +55,17 @@ It supports bring-your-own API keys across multiple providers, autonomous local 
 | Input | Action |
 | :--- | :--- |
 | **Touchscreen** | Tap buttons, cards, or files; drag vertically to scroll chat |
-| **`X`** | Open Switch Software Keyboard to type a prompt |
-| **`Y`** | Open Local Files & Switch Album Browser |
-| **`A`** | Send message / Select item |
+| **Left Analog Stick** | Move on-screen virtual cursor/pointer |
+| **D-Pad** | Move focus between interactive UI elements |
+| **`A`** | Click under cursor / Activate focused element / Send |
 | **`B`** | Back / Close modal |
+| **`X`** | Open Switch Software Keyboard to type a prompt / Refresh updates |
+| **`Y`** | Open Local Files & Switch Album Browser |
 | **`+` (Plus)** | Open Settings (Providers, API Keys, Models, Agent Tools) |
 | **`-` (Minus)** | Start a new conversation |
-| **`L` / `R`** | Switch conversations / Switch modal tabs |
-| **`ZL`** | Delete active conversation |
-| **`Right Stick` / `D-Pad`** | Scroll chat history |
+| **`L` / `R`** | Switch conversations / Switch modal tabs / Switch providers |
+| **`ZL`** | Delete active conversation (or tap `Delete` / `x` on any session) |
+| **`Right Analog Stick`** | Scroll chat history or file browser list |
 
 ---
 
