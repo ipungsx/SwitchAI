@@ -13,7 +13,7 @@ AppConfig::AppConfig() {
     providers[1].baseUrl = "https://api.anthropic.com/v1/messages";
 
     // 2: Google Gemini (OpenAI-compatible endpoint)
-    providers[2].model   = "gemini-2.5-flash";
+    providers[2].model   = "gemini-3.5-flash-lite";
     providers[2].baseUrl = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
 
     // 3: Custom / OpenRouter / Local Ollama
@@ -113,9 +113,9 @@ std::vector<std::string> presetModelsFor(ProviderType p) {
         case ProviderType::Anthropic:
             return {"claude-sonnet-4-20250514", "claude-3-5-sonnet-latest", "claude-3-5-haiku-latest"};
         case ProviderType::Gemini:
-            return {"gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"};
+            return {"gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-2.5-flash-lite", "gemini-3.6-flash"};
         case ProviderType::Custom:
-            return {"openai/gpt-4o-mini", "anthropic/claude-3.5-sonnet", "deepseek/deepseek-chat", "google/gemini-2.5-flash"};
+            return {"openai/gpt-4o-mini", "anthropic/claude-3.5-sonnet", "deepseek/deepseek-chat", "google/gemini-3.5-flash-lite"};
     }
     return {"gpt-4o"};
 }

@@ -14,7 +14,7 @@ It supports bring-your-own API keys across multiple providers, autonomous local 
 - **Multi-Provider API Support (BYOK)**:
   - **OpenAI** (`gpt-4o`, `gpt-4o-mini`, `gpt-4.1`, `o3-mini`)
   - **Anthropic Claude** (`claude-sonnet-4-20250514`, `claude-3-5-sonnet-latest`, `claude-3-5-haiku-latest`)
-  - **Google Gemini** (`gemini-2.5-flash`, `gemini-2.5-pro`, `gemini-2.0-flash`)
+  - **Google Gemini** (`gemini-3.5-flash-lite`, `gemini-3.8-flash`, `gemini-2.5-flash-lite`, `gemini-3.6-flash`)
   - **Custom / OpenRouter / Local Ollama** (any OpenAI-compatible endpoint)
 - **Native Switch Agent Tools**:
   - `list_directory` — Browse directories on `sdmc:/`

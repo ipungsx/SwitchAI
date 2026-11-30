@@ -185,9 +185,27 @@ AgentRunResult AIClient::runOpenAICompatible(const AppConfig& cfg,
         json_array_append_new(messages, jm);
     }
 
+    auto trimStr = [](std::string s) {
+        while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r' || s.front() == '\n')) s.erase(s.begin());
+        while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r' || s.back() == '\n')) s.pop_back();
+        return s;
+    };
+
+    std::string apiKey = trimStr(pcfg.apiKey);
+    std::string modelId = trimStr(pcfg.model);
+    std::string endpointUrl = trimStr(pcfg.baseUrl);
+    auto endsWith = [](const std::string& s, const std::string& suf) {
+        return s.size() >= suf.size() && s.compare(s.size() - suf.size(), suf.size(), suf) == 0;
+    };
+    if (endsWith(endpointUrl, "/openai/") || endsWith(endpointUrl, "/v1/")) {
+        endpointUrl += "chat/completions";
+    } else if (endsWith(endpointUrl, "/openai") || endsWith(endpointUrl, "/v1")) {
+        endpointUrl += "/chat/completions";
+    }
+
     std::vector<std::string> headers;
-    if (!pcfg.apiKey.empty()) {
-        headers.push_back("Authorization: Bearer " + pcfg.apiKey);
+    if (!apiKey.empty()) {
+        headers.push_back("Authorization: Bearer " + apiKey);
     }
     if (cfg.activeProvider == ProviderType::Custom) {
         headers.push_back("HTTP-Referer: https://github.com/ipungsx/SwitchAI");
@@ -197,11 +215,11 @@ AgentRunResult AIClient::runOpenAICompatible(const AppConfig& cfg,
     // Multi-step Agent Tool Calling Loop
     for (int step = 0; step < cfg.maxToolSteps; ++step) {
         setStatus(step == 0
-                      ? std::string("Thinking with ") + pcfg.model + "..."
+                      ? std::string("Thinking with ") + modelId + "..."
                       : "Agent analyzing tool results (step " + std::to_string(step + 1) + ")...");
 
         json_t* payload = json_object();
-        json_object_set_new(payload, "model", json_string(pcfg.model.c_str()));
+        json_object_set_new(payload, "model", json_string(modelId.c_str()));
         json_object_set(payload, "messages", messages);
         json_object_set_new(payload, "temperature", json_real(cfg.temperature));
 
@@ -217,7 +235,7 @@ AgentRunResult AIClient::runOpenAICompatible(const AppConfig& cfg,
 
         long httpCode = 0;
         std::string curlErr;
-        std::string resp = httpPostJson(pcfg.baseUrl, headers, bodyStr, httpCode, curlErr);
+        std::string resp = httpPostJson(endpointUrl, headers, bodyStr, httpCode, curlErr);
 
         if (!curlErr.empty()) {
             result.hasError = true;
@@ -236,7 +254,10 @@ AgentRunResult AIClient::runOpenAICompatible(const AppConfig& cfg,
         if (httpCode < 200 || httpCode >= 300) {
             result.hasError = true;
             std::string apiErr = "HTTP " + std::to_string(httpCode);
-            if (json_t* errObj = json_object_get(root, "error")) {
+            json_t* errRoot = json_is_array(root) && json_array_size(root) > 0
+                                  ? json_array_get(root, 0)
+                                  : root;
+            if (json_t* errObj = json_object_get(errRoot, "error")) {
                 if (json_t* msg = json_object_get(errObj, "message"); json_is_string(msg)) {
                     apiErr += ": " + std::string(json_string_value(msg));
                 }
