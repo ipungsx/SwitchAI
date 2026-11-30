@@ -28,6 +28,7 @@ jobs:
       - name: Generate clean changelog
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           PREV_TAG=$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || true)
           {
             echo "## SwitchAI ${GITHUB_REF_NAME}"
