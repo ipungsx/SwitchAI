@@ -6,6 +6,15 @@ It supports bring-your-own API keys across multiple providers, autonomous local 
 
 ---
 
+## Preview
+
+<p align="center">
+  <img src="assets/screenshots/preview-home.jpg" alt="SwitchAI Home Workspace" width="420" />
+  <img src="assets/screenshots/preview-chat.jpg" alt="SwitchAI Agent Chat" width="420" />
+</p>
+
+---
+
 ## Features
 
 - **Modern Espresso & Alabaster Interface**:
