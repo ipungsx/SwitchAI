@@ -1,5 +1,9 @@
 # SwitchAI
 
+Buy me a coffee, and support my next project, Thanks
+
+https://ko-fi.com/ipungsx https://saweria.co/ipungsx
+
 **SwitchAI** is a native AI Agent homebrew application (`.nro`) for Nintendo Switch, designed with a modern **Espresso & Alabaster** brown-and-cream interface.
 
 It supports bring-your-own API keys across multiple providers, autonomous local SD card & hardware tool calling, Vision image uploads directly from the Nintendo Switch Album, in-app self-updates via GitHub Releases, and full touchscreen + Joy-Con / Pro Controller navigation.
